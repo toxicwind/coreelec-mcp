@@ -79,6 +79,11 @@ bun server.ts
 
 | Tool | Description |
 |------|-------------|
+| `play-next` | **1-call TV binge**: auto-detects last played episode on the box (or requested show), handles season rollover, resolves source with `autoplay`, and starts playback |
+| `play-previous` | **1-call rewind**: plays previous episode, optional `seekPercentage` (e.g. `0` for start, `25` for 25% in) |
+| `play-tmdb` | Play directly by TMDB id (`tmdb_id=97&season=4&episode=19`) — bypasses any empty search-history stubs |
+| `synopsis` | Full episode plot overview, original air date, and rating directly from TMDB API with working key |
+| `seek` | Jump active playback to any percentage (`0-100`) or specific `time` (minutes/seconds) via Kodi JSON-RPC |
 | `search-show` | Search TV shows by name (TMDB) |
 | `search-movie` | Search movies by name (TMDB) |
 | `play-movie` | Play a movie: resolve + self-complete picker, detached |
@@ -111,6 +116,48 @@ bun server.ts
 | `coreelec-recent-played` | Recent plays FROM THE BOX: Kodi library (`MyVideos131` `files.lastPlayed`) + redlight `traktcache` watched/progress — local truth, kept separate from Trakt's server-side history |
 | `trakt-semantic-search` | Semantic search over Trakt show descriptions — natural language like "three guys date the same girl". Estate Qdrant (`:25133`, collection `trakt_descriptions`) + embeddings via the router (`:25250`, `snowflake/arctic-embed-l`, dim 1536 — live-verified; nemotron-embed routes 400) |
 | `trakt-index-rebuild` | Build/refresh the semantic index: Trakt popular + your history shows, overviews embedded and upserted (deterministic slug ids — re-ingest upserts, never duplicates). CLI: `bun bin/coreelec-mcp.ts index-trakt [n]` |
+
+---
+
+## 🔗 Redlight & Kodi Deeplink Specification
+
+Redlight operates over Kodi's internal plugin protocol (`plugin://plugin.video.redlight/?...`). This section specifies the verified URL contracts, parameter flags, and direct RPC invocation patterns.
+
+### 1. Verified Route Matrix
+
+| Target | Mode & Action Query | Destination Object | Notes |
+|---|---|---|---|
+| **TV Search** | `mode=build_tvshow_list&action=tmdb_tv_search&query=<q>` | Season directories (`build_season_list`) | Real TMDB multi-show search (returns TMDb IDs directly) |
+| **Seasons** | `mode=build_season_list&tmdb_id=<id>` | Episode directories (`build_episode_list`) | Lists seasons with season numbers |
+| **Episodes** | `mode=build_episode_list&tmdb_id=<id>&season=<n>` | Episode items (`playback.media`) | Returns episode titles, numbers, and file URLs |
+| **TV Playback** | `mode=playback.media&media_type=episode&tmdb_id=<id>&season=<n>&episode=<n>&autoplay=true` | Direct video stream | **Requires `autoplay=true`** to bypass source picker |
+| **Movie Search** | `mode=build_movie_list&action=tmdb_movies_search&query=<q>` | Movie items (`playback.media`) | TMDB movie search with poster/fanart metadata |
+| **Movie Playback** | `mode=playback.media&media_type=movie&tmdb_id=<id>&autoplay=true` | Direct video stream | Resolves debrid/torrent and launches player |
+
+### 2. Autoplay & Window Handling (`sources_results.xml`)
+
+- **Why `autoplay=true` is load-bearing:** Redlight's `playback.media` is a resolver that defaults to opening the GUI source dialog (`sources_results.xml`, window IDs `13007` and `13013`). Without `&autoplay=true`, Kodi will pause indefinitely on the picker waiting for user navigation.
+- **Automatic Fallback:** If a stream requires manual selection, `coreelec-mcp` monitors `XBMC.GetInfoBooleans("Window.IsVisible(sources_results.xml)")` and dispatches `Input.Select` via JSON-RPC once the list populates.
+
+### 3. Direct JSON-RPC Invocation
+
+To open any deeplink directly from curl, scripts, or agent harnesses:
+
+```bash
+# Play Season 4 Episode 19 of The Drew Carey Show (TMDB 97)
+curl -s -X POST http://10.0.0.246:8080/jsonrpc \
+  -H "Content-Type: application/json" \
+  -d '{
+    "jsonrpc": "2.0",
+    "method": "Player.Open",
+    "params": {
+      "item": {
+        "file": "plugin://plugin.video.redlight/?mode=playback.media&media_type=episode&tmdb_id=97&season=4&episode=19&autoplay=true"
+      }
+    },
+    "id": 1
+  }'
+```
 
 ---
 
