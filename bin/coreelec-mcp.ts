@@ -1,5 +1,6 @@
 // bun entrypoint — auto-import shim + CLI routing
 import * as kodi from "../src/kodi.js"
+import * as trakt from "../src/trakt.js"
 const { VERSION } = kodi
 
 // Bun.argv is reliable; process.argv may be empty in some bun versions
@@ -21,7 +22,15 @@ if (args[0] === "play") {
   kodi.episodes(args[1], parseInt(args[2]), cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
 } else if (args[0] === "discover") {
   kodi.discoverShow(args[1], cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "history") {
+  trakt.history(null, parseInt(args[1] ?? "10", 10), cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "last") {
+  trakt.history(null, 1, cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "audit") {
+  trakt.auditShow(args[1], 25, cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "recent") {
+  trakt.boxRecentPlayed(parseInt(args[1] ?? "10", 10), cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
 } else {
   console.log(`CoreELEC MCP v${VERSION}
-Usage: bun bin/coreelec-mcp.ts play|search|seasons|episodes|discover ...`)
+Usage: bun bin/coreelec-mcp.ts play|search|seasons|episodes|discover|history|last|audit|recent ...`)
 }

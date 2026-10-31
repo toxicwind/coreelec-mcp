@@ -9,6 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { registerMediaTools } from "./src/tools/media.js"
 import { registerDiagTools } from "./src/tools/diag.js"
 import { registerBoxSearchTools } from "./src/tools/boxsearch.js"
+import { registerTraktTools } from "./src/tools/trakt.js"
 
 const server = new McpServer({
   name: "coreelec",
@@ -18,6 +19,7 @@ const server = new McpServer({
 registerMediaTools(server)
 registerDiagTools(server)
 registerBoxSearchTools(server)
+registerTraktTools(server)
 
 // Start server
 const transport = new StdioServerTransport()

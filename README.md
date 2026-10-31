@@ -101,6 +101,15 @@ bun server.ts
 | `box-grep` | Grep box filesystem |
 | `box-ast` | Structural AST search on box Python files |
 
+### Trakt & watch history (`trakt.ts` — first-class, 2026-10-31)
+
+| Tool | Description |
+|------|-------------|
+| `trakt-history` | Recent Trakt watch history (optional show filter, resolved via Trakt search) |
+| `trakt-last-played` | Latest watched episode/movie from Trakt |
+| `trakt-audit` | Cross-check Trakt history vs the box's redlight `traktcache`: duplicate scrobbles + phantom (unbacked) events |
+| `coreelec-recent-played` | Recent plays FROM THE BOX: Kodi library (`MyVideos131` `files.lastPlayed`) + redlight `traktcache` watched/progress — local truth, kept separate from Trakt's server-side history |
+
 ---
 
 ## ⚙️ Config
@@ -108,6 +117,11 @@ bun server.ts
 - **Box host** — override per call with `host` (default `10.0.0.246`), or set
   `CORELEC_HOST` / `CORELEC_RPC_PORT` in the environment (SSOT: `pens/estate/devices/coreelec/.env`).
 - **SSH** — `boxsearch` tools use `sshpass -p coreelec root@<host>`; the box is armhf (no bun/node), so on-box tools run as a pure-python3 stdio MCP reached through SSH passthrough.
+- **Trakt credentials** — SSOT is the redlight addon's `settings.db` ON THE BOX
+  (`databases/settings.db`: `trakt.client` / `trakt.secret` / `trakt.token` /
+  `trakt.user` / `trakt.expires`), read over SSH on demand. `TRAKT_CLIENT_ID` /
+  `TRAKT_CLIENT_SECRET` / `TRAKT_ACCESS_TOKEN` / `TRAKT_USER` env vars override
+  (full set short-circuits the box; verified by `tests/trakt.test.ts`).
 
 ---
 
@@ -121,6 +135,11 @@ The playback contract is pinned TDD-style (`tests/playback.test.ts`, 5 tests):
 ```bash
 bun test
 ```
+
+The Trakt contract is pinned against REAL captured fixtures
+(`tests/trakt.test.ts`, 7 tests): The Drew Carey Show S4E16 is Trakt episode
+**5463** ("Rats, Kate's Dating a Wrestler"), and the twice-scrobbled S4E17
+duplicate (2026-10-31 01:53 + 02:13) audits to exactly one phantom.
 
 ---
 
