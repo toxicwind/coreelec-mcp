@@ -89,10 +89,10 @@ export async function listDir(pluginPath: string, config?: KodiConfig): Promise<
 }
 
 export async function searchShow(name: string, config?: KodiConfig): Promise<ListItem[]> {
-  // Real redlight TV search route (navigator.search_history → tmdb_keyword_tvshow).
-  // The old `build_tvshow_list&action=tmdb_tv_search` route returns 0 — it doesn't exist.
+  // Real redlight TV search route: build_tvshow_list → tmdb_tv_search.
+  // Verified live on CoreELEC 2026-10-31: returns build_season_list&tmdb_id items directly.
   return listDir(
-    `mode=navigator.search_history&action=tmdb_keyword_tvshow&query=${encodeURIComponent(name)}`,
+    `mode=build_tvshow_list&action=tmdb_tv_search&query=${encodeURIComponent(name)}`,
     config,
   )
 }
@@ -151,11 +151,30 @@ export async function play(file: string, config?: KodiConfig, poll?: PollOptions
   return { playing: await pollPlayback(config, poll) }
 }
 
+/** Seek active player to a specific percentage (0.0 to 100.0) or time. */
+export async function seek(value: number | { hours?: number; minutes?: number; seconds?: number }, config?: KodiConfig): Promise<unknown> {
+  const players = await rpc("Player.GetActivePlayers", {}, config)
+  const pid = players.result?.[0]?.playerid ?? 1
+  const seekVal = typeof value === "number" ? { percentage: value } : { time: value }
+  return rpc("Player.Seek", { playerid: pid, value: seekVal }, config)
+}
+
 /** Window ids of redlight's sources picker (sources_results.xml / skin dialog). */
 const PICKER_WINDOW_IDS = [13007, 13013]
 
 /** True when redlight's sources picker window is on screen. */
 export async function pickerOpen(config?: KodiConfig): Promise<boolean> {
+  const bools = await rpc(
+    "XBMC.GetInfoBooleans",
+    { booleans: ["Window.IsActive(sources_results.xml)", "Window.IsVisible(sources_results.xml)"] },
+    config,
+  ).catch(() => undefined)
+  if (
+    bools?.result?.["Window.IsActive(sources_results.xml)"] ||
+    bools?.result?.["Window.IsVisible(sources_results.xml)"]
+  ) {
+    return true
+  }
   const data = await rpc("GUI.GetProperties", { properties: ["currentwindow"] }, config)
   const id = data.result?.currentwindow?.id
   return typeof id === "number" && PICKER_WINDOW_IDS.includes(id)

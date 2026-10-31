@@ -37,10 +37,9 @@ function fakeFetch(input: string | URL, init?: RequestInit): Promise<Response> {
     result = [{ playerid: 0, type: "video" }];
   } else if (method === "Files.GetDirectory") {
     const dir = params?.directory as string;
-    // Real redlight TV search route (pinned live 2026-10-30): the old
-    // build_tvshow_list&action=tmdb_tv_search route returns 0 — it doesn't
-    // exist in the addon.
-    if (dir.includes("mode=navigator.search_history") && dir.includes("action=tmdb_keyword_tvshow") && dir.includes("query=Extras")) {
+    // Real redlight TV search route (verified live 2026-10-31): returns
+    // build_season_list&tmdb_id items directly once TMDB API key is working.
+    if (dir.includes("mode=build_tvshow_list") && dir.includes("action=tmdb_tv_search") && dir.includes("query=Extras")) {
       result = {
         files: [
           {
