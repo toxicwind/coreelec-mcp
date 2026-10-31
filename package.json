@@ -1,0 +1,12 @@
+{
+  "name": "@geode/coreelec-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "coreelec-mcp": "./bin/coreelec-mcp.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,27 @@
+// bun entrypoint — auto-import shim + CLI routing
+import * as kodi from "../src/kodi.js"
+const { VERSION } = kodi
+
+// Bun.argv is reliable; process.argv may be empty in some bun versions
+const args = (typeof Bun !== "undefined" ? Bun.argv.slice(2) : process.argv.slice(2)) as string[]
+const cfg: kodi.KodiConfig = {}
+const hostArg = args.find((a) => a.startsWith("--host="))
+if (hostArg) cfg.host = hostArg.split("=")[1]
+
+if (args[0] === "play") {
+  kodi.playByShow(args[1], parseInt(args[2]), parseInt(args[3]), cfg).then(
+    (r) => console.log(JSON.stringify(r, null, 2)),
+    (e) => { console.error(e.message); process.exit(1) },
+  )
+} else if (args[0] === "search") {
+  kodi.searchShow(args[1], cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "seasons") {
+  kodi.seasons(args[1], cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "episodes") {
+  kodi.episodes(args[1], parseInt(args[2]), cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "discover") {
+  kodi.discoverShow(args[1], cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else {
+  console.log(`CoreELEC MCP v${VERSION}
+Usage: bun bin/coreelec-mcp.ts play|search|seasons|episodes|discover ...`)
+}
