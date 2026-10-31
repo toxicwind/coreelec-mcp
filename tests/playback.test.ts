@@ -21,7 +21,7 @@ const REAL = "http://10.0.0.246:8080/jsonrpc";
 // Captured Player.Open payloads
 const opened: { file: string }[] = [];
 
-function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+function fakeFetch(input: string | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === "string" ? input : input.toString();
   const body = JSON.parse((init?.body as string) ?? "{}");
   const method = body.method as string;
@@ -37,7 +37,10 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
     result = [{ playerid: 0, type: "video" }];
   } else if (method === "Files.GetDirectory") {
     const dir = params?.directory as string;
-    if (dir.includes("mode=build_tvshow_list") && dir.includes("query=Extras")) {
+    // Real redlight TV search route (pinned live 2026-10-30): the old
+    // build_tvshow_list&action=tmdb_tv_search route returns 0 — it doesn't
+    // exist in the addon.
+    if (dir.includes("mode=navigator.search_history") && dir.includes("action=tmdb_keyword_tvshow") && dir.includes("query=Extras")) {
       result = {
         files: [
           {
@@ -70,8 +73,13 @@ describe("playByShow resolves to autoplay Player.Open", () => {
     globalThis.fetch = fakeFetch as typeof fetch;
     try {
       const r = await kodi.playByShow("Extras", 1, 6);
-      expect(r.success).toBe(true);
+      // Detached kick contract: the tool returns started=true immediately and
+      // the resolver (Player.Open + picker self-completion) runs in the
+      // background so the response never blocks on 20-70s scrapes.
+      expect(r.started).toBe(true);
       expect(r.showTitle).toBe("Extras");
+      expect(r.openedFile).toContain("autoplay=true");
+      await new Promise((resolve) => setTimeout(resolve, 5));
       expect(opened.length).toBe(1);
       const url = opened[0].file;
       expect(url).toContain("mode=playback.media");
@@ -95,6 +103,123 @@ describe("playByShow resolves to autoplay Player.Open", () => {
       // This must NOT be what playByShow does.
       await kodi.play("plugin://plugin.video.redlight/?mode=playback.media&media_type=episode&tmdb_id=2693&season=1&episode=6&playcount=0&episode_id=212171&media=media");
       expect(opened[0].file).not.toContain("autoplay=true");
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
+
+describe("playByMovie kicks the resolver detached", () => {
+  it("returns started=true with autoplay movie URL and self-completes the picker", async () => {
+    const calls: string[] = [];
+    let pickerClosed = false;
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      const params = body.params ?? {};
+      calls.push(method);
+      let result: unknown = {};
+      if (method === "Player.Open") {
+        result = { playing: true };
+      } else if (method === "Files.GetDirectory") {
+        const dir = params?.directory as string;
+        if (dir.includes("mode=build_movie_list") && dir.includes("action=tmdb_movies_search") && dir.includes("query=Idiocracy")) {
+          result = {
+            files: [{ label: "Idiocracy (2006)", file: "plugin://plugin.video.redlight/?mode=build_episode_list_placeholder&tmdb_id=7512", filetype: "file", type: "movie" }],
+          };
+        } else {
+          result = { files: [] };
+        }
+      } else if (method === "GUI.GetProperties") {
+        result = { currentwindow: { id: pickerClosed ? 10000 : 13007, label: pickerClosed ? "Home" : "sources_results" } };
+      } else if (method === "Input.Select") {
+        pickerClosed = true;
+        result = "OK";
+      } else if (method === "Player.GetActivePlayers") {
+        result = pickerClosed ? [{ playerid: 1, type: "video" }] : [];
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      // THE CONTRACT (live regression 2026-10-30): autoplay=true does not
+      // always fire — the picker (13007) opened and hung until Enter. The
+      // detached resolver kick must self-complete it via Input.Select and
+      // confirm playback — with fast poll timing in tests.
+      const r = await kodi.playByMovie("Idiocracy", undefined, { pollSeconds: 5, intervalMs: 1, settleMs: 1 });
+      expect(r.started).toBe(true);
+      expect(r.movieTitle).toBe("Idiocracy (2006)");
+      expect(r.tmdbId).toBe("7512");
+      expect(r.file).toContain("mode=playback.media");
+      expect(r.file).toContain("media_type=movie");
+      expect(r.file).toContain("autoplay=true");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(calls).toContain("Input.Select");
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
+
+describe("pollPlayback completes the sources picker", () => {
+  it("sends Input.Select when the picker window (13007) is up and reports playing", async () => {
+    const calls: string[] = [];
+    let pickerClosed = false;
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      calls.push(method);
+      let result: unknown = {};
+      if (method === "Player.Open") {
+        result = { playing: true };
+      } else if (method === "GUI.GetProperties") {
+        result = { currentwindow: { id: pickerClosed ? 10000 : 13007, label: pickerClosed ? "Home" : "sources_results" } };
+      } else if (method === "Input.Select") {
+        pickerClosed = true;
+        result = "OK";
+      } else if (method === "Player.GetActivePlayers") {
+        result = pickerClosed ? [{ playerid: 1, type: "video" }] : [];
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      // THE CONTRACT (live-verified regression 2026-10-30): autoplay=true does
+      // not always fire — the resolver opened the sources picker and hung until
+      // Enter. pollPlayback must detect window 13007, complete the selection
+      // via Input.Select, and report playback.
+      const r = await kodi.play(
+        "plugin://plugin.video.redlight/?mode=playback.media&media_type=movie&tmdb_id=894205&is_external=False&autoplay=true",
+        undefined,
+        { pollSeconds: 5, intervalMs: 1, settleMs: 1 },
+      );
+      expect(calls).toContain("Input.Select");
+      expect(r.playing).toBe(true);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
+  it("does not press Enter when no picker opens", async () => {
+    const calls: string[] = [];
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      calls.push(method);
+      let result: unknown = {};
+      if (method === "Player.Open") result = { playing: true };
+      else if (method === "GUI.GetProperties") result = { currentwindow: { id: 10000, label: "Home" } };
+      else if (method === "Player.GetActivePlayers") result = [{ playerid: 1, type: "video" }];
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      const r = await kodi.play("plugin://plugin.video.redlight/?mode=playback.media&media_type=movie&tmdb_id=894205", undefined, { pollSeconds: 5, intervalMs: 1, settleMs: 1 });
+      expect(calls).not.toContain("Input.Select");
+      expect(r.playing).toBe(true);
     } finally {
       globalThis.fetch = orig;
     }

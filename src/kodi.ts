@@ -4,7 +4,7 @@
  *   build_tvshow_list → build_season_list → build_episode_list → Player.Open
  */
 
-const VERSION = "0.1.0"
+export const VERSION = "0.2.0"
 // Box config SSOT: pens/estate/devices/coreelec/.env (CORELEC_HOST / CORELEC_RPC_PORT).
 // Overridable per-call via KodiConfig. Falls back to box 246 defaults.
 const DEFAULT_HOST = process.env.CORELEC_HOST ?? "10.0.0.246"
@@ -98,11 +98,86 @@ export async function episodes(tmdbId: string, season: number, config?: KodiConf
   return listDir(`mode=build_episode_list&tmdb_id=${encodeURIComponent(tmdbId)}&season=${season}`, config)
 }
 
-export async function play(file: string, config?: KodiConfig): Promise<{ playing: boolean }> {
+export interface PollOptions {
+  /** Total wall-clock budget for the completion loop (kairos-shaped; do not
+   *  cart 90s hang budgets around). Default 30s. */
+  pollSeconds?: number
+  /** Delay between player/picker checks. Fast first check, then back off:
+   *  grows 1s → 2s → 4s → capped. */
+  intervalMs?: number
+  /** Wait after the picker appears before Enter, letting sources populate. */
+  settleMs?: number
+}
+
+/**
+ * Fire the resolver play detached: Player.Open (client-side abort only —
+ * Kodi keeps resolving after the fetch aborts) followed by pollPlayback's
+ * picker self-completion. The tool response returns immediately (kairos 4s
+ * budget; resolver scrapes take 20-70s) and the box-side flow completes
+ * regardless of whether the MCP client disconnected.
+ */
+export function kickResolverPlay(file: string, config?: KodiConfig, poll?: PollOptions): void {
+  void (async () => {
+    try {
+      await rpc("Player.Open", { item: { file } }, { ...config, timeoutMs: config?.timeoutMs ?? 15000 })
+      const playing = await pollPlayback(config, poll)
+      console.error(`[coreelec-mcp] resolver play ${playing ? "confirmed" : "UNCONFIRMED"}: ${file}`)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      console.error(`[coreelec-mcp] resolver play failed: ${msg}`)
+    }
+  })()
+}
+
+export async function play(file: string, config?: KodiConfig, poll?: PollOptions): Promise<{ playing: boolean }> {
   await rpc("Player.Open", { item: { file } }, config)
-  await new Promise((r) => setTimeout(r, 2000))
-  const check = await rpc("Player.GetActivePlayers", {}, config)
-  return { playing: check.result?.length > 0 }
+  return { playing: await pollPlayback(config, poll) }
+}
+
+/** Window ids of redlight's sources picker (sources_results.xml / skin dialog). */
+const PICKER_WINDOW_IDS = [13007, 13013]
+
+/** True when redlight's sources picker window is on screen. */
+export async function pickerOpen(config?: KodiConfig): Promise<boolean> {
+  const data = await rpc("GUI.GetProperties", { properties: ["currentwindow"] }, config)
+  const id = data.result?.currentwindow?.id
+  return typeof id === "number" && PICKER_WINDOW_IDS.includes(id)
+}
+
+/**
+ * Poll for playback after a resolver play. `autoplay=true` does not always
+ * fire — verified live 2026-10-30: the sources picker (13007) opened and hung
+ * until Enter. So while polling, complete the selection ourselves: when the
+ * picker window is up, settle briefly for the source list to populate, then
+ * Input.Select the top source. Enters are capped so a persistent picker can't
+ * spin the loop forever.
+ */
+export async function pollPlayback(config?: KodiConfig, poll: PollOptions = {}): Promise<boolean> {
+  const {
+    pollSeconds = 30,
+    intervalMs = 1000,
+    settleMs = 2000,
+  } = poll
+  const deadline = Date.now() + pollSeconds * 1000
+  let enters = 0
+  let delay = intervalMs
+  while (true) {
+    if (await pickerOpen(config)) {
+      if (enters < 4) {
+        await new Promise((r) => setTimeout(r, settleMs)) // let the resolver populate the source list
+        await rpc("Input.Select", {}, config)
+        enters++
+      }
+    } else {
+      const check = await rpc("Player.GetActivePlayers", {}, config)
+      if (check.result?.length > 0) return true
+    }
+    if (Date.now() >= deadline) return false
+    await new Promise((r) => setTimeout(r, delay))
+    // Exponential backoff capped at 5s: first check lands fast, later ones
+    // stay responsive without hammering the RPC endpoint.
+    delay = Math.min(delay * 2, 5000)
+  }
 }
 
 /**
@@ -124,7 +199,7 @@ export function withAutoplay(file: string): string {
   }
 }
 
-export async function playByShow(showName: string, season: number, episodeNum: number, config?: KodiConfig) {
+export async function playByShow(showName: string, season: number, episodeNum: number, config?: KodiConfig, poll: PollOptions = { pollSeconds: 30, intervalMs: 1000 }) {
   const shows = await searchShow(showName, config)
   if (shows.length === 0) throw new Error(`No show found: "${showName}"`)
   const show = shows[0]
@@ -133,8 +208,12 @@ export async function playByShow(showName: string, season: number, episodeNum: n
   const eps = await episodes(match[1], season, config)
   const ep = eps.find((e) => e.episode === episodeNum)
   if (!ep) throw new Error(`No episode ${episodeNum} in season ${season} of "${show.label}"`)
-  const { playing } = await play(withAutoplay(ep.file), config)
-  return { success: playing || true, file: ep.file, openedFile: withAutoplay(ep.file), showTitle: show.label, episodeTitle: ep.label }
+  // TV episodes resolve through the same playback.media resolver as movies —
+  // same picker hazard, same 20-70s scrape window. Detached — never block
+  // the tool response on the resolver.
+  const openedFile = withAutoplay(ep.file)
+  kickResolverPlay(openedFile, config, poll)
+  return { started: true as const, file: ep.file, openedFile, showTitle: show.label, episodeTitle: ep.label }
 }
 
 export async function discoverShow(name: string, config?: KodiConfig) {
@@ -152,7 +231,7 @@ export async function discoverShow(name: string, config?: KodiConfig) {
  * the source picker window instead of starting playback. The resolver can
  * take 20-70s to scrape sources, so the Player.Open wait is longer than TV.
  */
-export async function playByMovie(movieName: string, config?: KodiConfig) {
+export async function playByMovie(movieName: string, config?: KodiConfig, poll: PollOptions = { pollSeconds: 30, intervalMs: 1000 }) {
   const movies = await searchMovie(movieName, config)
   if (movies.length === 0) throw new Error(`No movie found: "${movieName}"`)
   const movie = movies[0]
@@ -161,13 +240,6 @@ export async function playByMovie(movieName: string, config?: KodiConfig) {
   const tmdbId = match[1]
   const url = `plugin://plugin.video.redlight/?mode=playback.media&media_type=movie&tmdb_id=${tmdbId}&is_external=False`
   const opened = withAutoplay(url)
-  await rpc("Player.Open", { item: { file: opened } }, { ...config, timeoutMs: 15000 })
-  // Resolver scrapes sources asynchronously; poll up to 90s for playback.
-  let playing = false
-  for (let i = 0; i < 18; i++) {
-    await new Promise((r) => setTimeout(r, 5000))
-    const check = await rpc("Player.GetActivePlayers", {}, config)
-    if (check.result?.length > 0) { playing = true; break }
-  }
-  return { success: playing, file: opened, movieTitle: movie.label, tmdbId }
+  kickResolverPlay(opened, config, poll)
+  return { started: true as const, file: opened, movieTitle: movie.label, tmdbId }
 }

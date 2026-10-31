@@ -53,7 +53,7 @@ export function registerBoxSearchTools(server: McpServer) {
     async ({ query, root, limit, host }) => {
       try {
         const out = await BOX_SSH(host, ["coreelec_search", JSON.stringify({ query, root, limit })])
-        return { content: [{ type: "text", text: lastJson(out) }] }
+        return { content: [{ type: "text" as const, text: lastJson(out) }] }
       } catch (e) {
         return errText(e)
       }
@@ -67,7 +67,7 @@ export function registerBoxSearchTools(server: McpServer) {
     async ({ query, root, limit, host }) => {
       try {
         const out = await BOX_SSH(host, ["coreelec_grep", JSON.stringify({ query, root, limit })])
-        return { content: [{ type: "text", text: lastJson(out) }] }
+        return { content: [{ type: "text" as const, text: lastJson(out) }] }
       } catch (e) {
         return errText(e)
       }
@@ -81,7 +81,7 @@ export function registerBoxSearchTools(server: McpServer) {
     async ({ pattern, root, limit, host }) => {
       try {
         const out = await BOX_SSH(host, ["coreelec_ast", JSON.stringify({ pattern, root, limit })])
-        return { content: [{ type: "text", text: lastJson(out) }] }
+        return { content: [{ type: "text" as const, text: lastJson(out) }] }
       } catch (e) {
         return errText(e)
       }

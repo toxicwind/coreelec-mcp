@@ -7,12 +7,12 @@ export const HOST_SCHEMA = {
 }
 
 export function text(v: unknown) {
-  return { content: [{ type: "text", text: JSON.stringify(v, null, 2) }] }
+  return { content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] }
 }
 
 export function errText(e: unknown) {
   const msg = e instanceof Error ? e.message : String(e)
-  return { content: [{ type: "text", text: `Error: ${msg}` }], isError: true }
+  return { content: [{ type: "text" as const, text: `Error: ${msg}` }], isError: true as const }
 }
 
 export function registerMediaTools(server: McpServer) {
