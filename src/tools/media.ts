@@ -80,6 +80,24 @@ export function registerMediaTools(server: McpServer) {
   )
 
   server.tool(
+    "play-tmdb",
+    "Play an episode by TMDB id directly — no name search, no search-history dependency. Works on CoreELEC AND the Hisense redlight fork (whose empty search history stubs out to an on-screen-keyboard dead end).",
+    {
+      tmdbId: z.string().describe("TMDb ID, e.g. 97 = The Drew Carey Show"),
+      season: z.number().int().min(1).describe("Season number"),
+      episode: z.number().int().min(1).describe("Episode number within season"),
+      ...HOST_SCHEMA,
+    },
+    async ({ tmdbId, season, episode, host }) => {
+      try {
+        return text(await kodi.playByTmdb(tmdbId, season, episode, { host }))
+      } catch (e) {
+        return errText(e)
+      }
+    },
+  )
+
+  server.tool(
     "discover",
     "Discover a show: search by name, list all seasons. Returns show info, tmdb_id, and season list — useful before episodes/play.",
     { name: z.string().describe("Show name to discover"), ...HOST_SCHEMA },

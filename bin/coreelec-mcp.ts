@@ -15,6 +15,8 @@ if (args[0] === "play") {
     (r) => console.log(JSON.stringify(r, null, 2)),
     (e) => { console.error(e.message); process.exit(1) },
   )
+} else if (args[0] === "play-tmdb") {
+  kodi.playByTmdb(args[1], parseInt(args[2], 10), parseInt(args[3], 10), cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
 } else if (args[0] === "search") {
   kodi.searchShow(args[1], cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
 } else if (args[0] === "seasons") {

@@ -68,7 +68,24 @@ export async function sh(cmd: string, config?: KodiConfig & { sshPass?: string }
 
 export async function listDir(pluginPath: string, config?: KodiConfig): Promise<ListItem[]> {
   const data = await rpc("Files.GetDirectory", { directory: `plugin://plugin.video.redlight/?${pluginPath}`, media: "files" }, config)
-  return (data.result?.files ?? []) as ListItem[]
+  return ((data.result?.files ?? []) as Array<Record<string, unknown>>).map((f) => {
+    // redlight items carry their routing params in the plugin URL, not in
+    // Kodi's item details — season/episode/tmdb_id must be parsed out of it.
+    const url = typeof f.file === "string" ? f.file : ""
+    const q = new URLSearchParams(url.split("?", 2)[1] ?? "")
+    const num = (k: string) => { const v = q.get(k); return v !== null && v !== "" ? Number(v) : undefined }
+    const item: ListItem = {
+      label: String(f.label ?? ""),
+      file: url,
+      filetype: String(f.filetype ?? ""),
+      type: String(f.type ?? ""),
+      playcount: typeof f.playcount === "number" ? f.playcount : undefined,
+      season: num("season"),
+      episode: num("episode"),
+      tmdb_id: q.get("tmdb_id") ?? undefined,
+    }
+    return item
+  })
 }
 
 export async function searchShow(name: string, config?: KodiConfig): Promise<ListItem[]> {
@@ -214,6 +231,23 @@ export async function playByShow(showName: string, season: number, episodeNum: n
   const openedFile = withAutoplay(ep.file)
   kickResolverPlay(openedFile, config, poll)
   return { started: true as const, file: ep.file, openedFile, showTitle: show.label, episodeTitle: ep.label }
+}
+
+/**
+ * Play by TMDB id directly — search-history independent. The Hisense fork
+ * (wizard.red.the, Kodi 13.5) returns a "[B]NEW SEARCH...[/B] →
+ * search.get_key_id" stub when its search history is empty, and get_key_id
+ * hangs on the on-screen keyboard (verified 2026-10-31) — so name-search
+ * play can never work headless there. Direct tmdb_id routes work identically
+ * on the box and the fork: build_episode_list → playback.media resolver.
+ */
+export async function playByTmdb(tmdbId: string, season: number, episodeNum: number, config?: KodiConfig, poll: PollOptions = { pollSeconds: 45, intervalMs: 1500 }) {
+  const eps = await episodes(tmdbId, season, config)
+  const ep = eps.find((e) => e.episode === episodeNum)
+  if (!ep) throw new Error(`No episode ${episodeNum} in season ${season} for tmdb ${tmdbId}`)
+  const openedFile = withAutoplay(ep.file)
+  kickResolverPlay(openedFile, config, poll)
+  return { started: true as const, file: ep.file, openedFile, episodeTitle: ep.label }
 }
 
 export async function discoverShow(name: string, config?: KodiConfig) {
