@@ -1,6 +1,7 @@
 import { z } from "zod"
 import * as kodi from "../kodi.js"
 import * as trakt from "../trakt.js"
+import * as sem from "../semsearch.js"
 import { text, errText, HOST_SCHEMA } from "./media.js"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 
@@ -83,6 +84,43 @@ export function registerTraktTools(server: McpServer) {
     async ({ limit, host }) => {
       try {
         return text(await trakt.boxRecentPlayed(limit, { host }))
+      } catch (e) {
+        return errText(e)
+      }
+    },
+  )
+
+  server.tool(
+    "trakt-semantic-search",
+    "Semantic search over Trakt show descriptions (estate Qdrant :25133 + arctic-embed-l via the router). Natural-language queries like 'three guys date the same girl' or 'fake documentary about a has-been actor'. Needs the index built once via trakt-index-rebuild.",
+    {
+      query: z.string().describe("Natural-language description to search for"),
+      limit: z.number().int().min(1).max(25).optional().default(8).describe("Max hits"),
+      ...HOST_SCHEMA,
+    },
+    async ({ query, limit, host }) => {
+      void host
+      try {
+        const hits = await sem.semanticSearch(query, limit)
+        return text({ query, count: hits.length, hits })
+      } catch (e) {
+        return errText(e)
+      }
+    },
+  )
+
+  server.tool(
+    "trakt-index-rebuild",
+    "Build/refresh the semantic index: Trakt popular shows (default 200) + your history shows, overview texts embedded (arctic-embed-l via SEMANTIC_EMBED_URL, default router :25250) and upserted into Qdrant collection trakt_descriptions. Takes ~30-90s depending on the embedding lane.",
+    {
+      popularLimit: z.number().int().min(10).max(500).optional().default(200).describe("How many popular shows to pull"),
+      ...HOST_SCHEMA,
+    },
+    async ({ popularLimit, host }) => {
+      void host
+      try {
+        const n = await sem.rebuildIndex(popularLimit)
+        return text({ indexed: n, collection: sem.QDRANT_COLLECTION, embedModel: process.env.SEMANTIC_EMBED_MODEL ?? "snowflake/arctic-embed-l" })
       } catch (e) {
         return errText(e)
       }

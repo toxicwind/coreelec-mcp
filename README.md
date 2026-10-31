@@ -109,6 +109,8 @@ bun server.ts
 | `trakt-last-played` | Latest watched episode/movie from Trakt |
 | `trakt-audit` | Cross-check Trakt history vs the box's redlight `traktcache`: duplicate scrobbles + phantom (unbacked) events |
 | `coreelec-recent-played` | Recent plays FROM THE BOX: Kodi library (`MyVideos131` `files.lastPlayed`) + redlight `traktcache` watched/progress — local truth, kept separate from Trakt's server-side history |
+| `trakt-semantic-search` | Semantic search over Trakt show descriptions — natural language like "three guys date the same girl". Estate Qdrant (`:25133`, collection `trakt_descriptions`) + embeddings via the router (`:25250`, `snowflake/arctic-embed-l`, dim 1536 — live-verified; nemotron-embed routes 400) |
+| `trakt-index-rebuild` | Build/refresh the semantic index: Trakt popular + your history shows, overviews embedded and upserted (deterministic slug ids — re-ingest upserts, never duplicates). CLI: `bun bin/coreelec-mcp.ts index-trakt [n]` |
 
 ---
 
@@ -122,6 +124,11 @@ bun server.ts
   `trakt.user` / `trakt.expires`), read over SSH on demand. `TRAKT_CLIENT_ID` /
   `TRAKT_CLIENT_SECRET` / `TRAKT_ACCESS_TOKEN` / `TRAKT_USER` env vars override
   (full set short-circuits the box; verified by `tests/trakt.test.ts`).
+- **Semantic lane** — `SEMANTIC_EMBED_URL` (default router `:25250/v1/embeddings`),
+  `SEMANTIC_EMBED_MODEL` (default `snowflake/arctic-embed-l`), `QDRANT_URL`
+  (default `http://127.0.0.1:25133` — the estate qdrant-config.yaml port, NOT
+  :6333), `QDRANT_COLLECTION` (default `trakt_descriptions`). Index seeded
+  2026-10-31 with 108 show descriptions.
 
 ---
 
