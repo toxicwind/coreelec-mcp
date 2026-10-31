@@ -224,3 +224,119 @@ describe("pollPlayback completes the sources picker", () => {
     }
   });
 });
+
+describe("pollPlayback completes redlight's resume prompt", () => {
+  it("sends Input.Select when sources_playback.xml shows a focused Resume control", async () => {
+    const calls: string[] = [];
+    let resumed = false;
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      calls.push(method);
+      let result: unknown = {};
+      if (method === "Player.Open") {
+        result = { playing: true };
+      } else if (method === "XBMC.GetInfoBooleans") {
+        // Resume window is up until we confirm, then playback starts.
+        result = { "Window.IsActive(sources_playback.xml)": !resumed, "Window.IsActive(sources_results.xml)": false, "Window.IsVisible(sources_results.xml)": false };
+      } else if (method === "GUI.GetProperties") {
+        result = { currentwindow: { id: 13003, label: "sources_playback" }, currentcontrol: { label: resumed ? "" : "Resume 34%" } };
+      } else if (method === "Input.Select") {
+        resumed = true;
+        result = "OK";
+      } else if (method === "Player.GetActivePlayers") {
+        result = resumed ? [{ playerid: 1, type: "video" }] : [];
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      // THE CONTRACT (live regression 2026-10-31): a resume point made play-next
+      // open redlight's SourcesPlayback resume prompt ("Resume 34%") instead of
+      // starting playback; pollPlayback only completed the sources_results picker,
+      // so playback stalled until a manual Enter. It must auto-confirm Resume.
+      const r = await kodi.play(
+        "plugin://plugin.video.redlight/?mode=playback.media&media_type=episode&tmdb_id=97&season=4&episode=19&playcount=0&episode_id=4530&media=media&autoplay=true",
+        undefined,
+        { pollSeconds: 5, intervalMs: 1, settleMs: 1 },
+      );
+      expect(calls).toContain("Input.Select");
+      expect(calls).toContain("XBMC.GetInfoBooleans");
+      expect(r.playing).toBe(true);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
+
+describe("fireIdempotentPlay respects the scrape lock (the 'Source search already running' loop)", () => {
+  it("does NOT call Player.Open when redlight.sources_busy is held — completes the existing flow instead", async () => {
+    const calls: string[] = [];
+    let busy = true;
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      calls.push(method);
+      let result: unknown = {};
+      if (method === "Player.Open") {
+        result = { playing: true };
+      } else if (method === "XBMC.GetInfoBooleans") {
+        // Busy lock held (+ resolve/play_opening clear). The scrape is in flight.
+        result = { "Window.Property(redlight.sources_busy)": busy, "Window.Property(redlight.resolve_busy)": false, "Window.Property(redlight.play_opening)": false };
+      } else if (method === "Player.GetActivePlayers") {
+        // A prior scrape eventually starts playback (it was already running).
+        result = [{ playerid: 1, type: "video" }];
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      // THE CONTRACT (live regression 2026-10-31): while a scrape holds
+      // sources_busy, get_sources() toasts "Source search already running."
+      // and aborts a second Player.Open — so re-firing just loops forever.
+      // fireIdempotentPlay must NOT re-fire; it waits for the in-flight flow.
+      const r = await kodi.play(
+        "plugin://plugin.video.redlight/?mode=playback.media&media_type=episode&tmdb_id=97&season=4&episode=19&playcount=0&episode_id=4530&media=media&autoplay=true",
+        undefined,
+        { pollSeconds: 5, intervalMs: 1, settleMs: 1 },
+      );
+      expect(calls).not.toContain("Player.Open");
+      expect(r.playing).toBe(true);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
+  it("DOES fire Player.Open when the box is idle (busy lock clear)", async () => {
+    const calls: string[] = [];
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      calls.push(method);
+      let result: unknown = {};
+      if (method === "Player.Open") {
+        result = { playing: true };
+      } else if (method === "XBMC.GetInfoBooleans") {
+        result = { "Window.Property(redlight.sources_busy)": false, "Window.Property(redlight.resolve_busy)": false, "Window.Property(redlight.play_opening)": false };
+      } else if (method === "Player.GetActivePlayers") {
+        result = [{ playerid: 1, type: "video" }];
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      const r = await kodi.play(
+        "plugin://plugin.video.redlight/?mode=playback.media&media_type=episode&tmdb_id=97&season=4&episode=19&playcount=0&episode_id=4530&media=media&autoplay=true",
+        undefined,
+        { pollSeconds: 5, intervalMs: 1, settleMs: 1 },
+      );
+      expect(calls).toContain("Player.Open");
+      expect(r.playing).toBe(true);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});

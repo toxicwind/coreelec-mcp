@@ -180,7 +180,7 @@ export function registerMediaTools(server: McpServer) {
             if (!targetTmdb && "mediaId" in match && match.mediaId) targetTmdb = match.mediaId
             if (targetSeason === undefined && match.season !== undefined) targetSeason = match.season
             if (targetEpisode === undefined && match.episode !== undefined) targetEpisode = match.episode
-            if (!targetShow) targetShow = ("title" in match ? match.title : match.show) ?? ""
+            if (!targetShow) targetShow = ("show" in match ? match.show : match.title) ?? ""
           }
         }
 
@@ -239,7 +239,7 @@ export function registerMediaTools(server: McpServer) {
         const tmdbId = "mediaId" in lastItem && lastItem.mediaId ? lastItem.mediaId : undefined
         const currentSeason = lastItem.season
         const currentEpisode = lastItem.episode
-        const showTitle = ("title" in lastItem ? lastItem.title : lastItem.show) ?? show ?? "Show"
+        const showTitle = ("show" in lastItem ? lastItem.show : lastItem.title) ?? show ?? "Show"
 
         let nextSeason = currentSeason
         let nextEpisode = currentEpisode + 1
@@ -283,7 +283,7 @@ export function registerMediaTools(server: McpServer) {
         const tmdbId = "mediaId" in lastItem && lastItem.mediaId ? lastItem.mediaId : undefined
         const currentSeason = lastItem.season
         const currentEpisode = lastItem.episode
-        const showTitle = ("title" in lastItem ? lastItem.title : lastItem.show) ?? show ?? "Show"
+        const showTitle = ("show" in lastItem ? lastItem.show : lastItem.title) ?? show ?? "Show"
 
         const prevSeason = currentEpisode > 1 ? currentSeason : Math.max(1, currentSeason - 1)
         const prevEpisode = currentEpisode > 1 ? currentEpisode - 1 : 1
