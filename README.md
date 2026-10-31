@@ -1,0 +1,139 @@
+<div align="center">
+
+# 🎬 coreelec-mcp
+
+### MCP server for the CoreELEC / Kodi box — search, play, and diagnose media over Kodi JSON-RPC
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE)
+[![Bun](https://img.shields.io/badge/bun-1.4.4-black?style=for-the-badge&logo=bun)](https://bun.sh)
+[![MCP](https://img.shields.io/badge/MCP-server-orange?style=for-the-badge)](https://modelcontextprotocol.io)
+[![estate](https://img.shields.io/badge/estate-geode-yellow?style=for-the-badge)](https://github.com/toxicwind/estate)
+
+**Search movies/shows, start playback with one call, and read live player state — without touching a remote.**
+
+</div>
+
+---
+
+## Why this exists
+
+CoreELEC boxes (and the Kodi APK on Android TV) speak **Kodi JSON-RPC on `:8080`** — a rich, authenticated-optional API that drives search, playback, and diagnostics. But redlight's `playback.media` resolver is a *resolver*, not a direct play: it can reach into source-picker UI that hangs without a button press.
+
+`coreelec-mcp` wraps that whole flow so an agent can:
+- **search** for a movie/show by name (TMDB-backed)
+- **play** it in one call — the server opens the resolver, auto-detects the source-picker window, and presses *Select* itself (no UI dependency)
+- **diagnose** playback: active players, current stream codec, position, speed, health
+
+The playback calls are **detached and kairos-shaped**: they return immediately (never block the tool budget on 20–70 s scraper resolve) while the box-side flow completes in the background.
+
+---
+
+## ✨ Features
+
+- **One-call playback** — `play-movie` / `play` resolve + self-complete the source picker
+- **Detached resolver** — no tool ever hangs on a scrape (kairos 4 s budget respected)
+- **Live diagnostics** — `playback-status` reads stream codecs, `box-health` reads load/mem/temp via SSH
+- **Read-only box search** — `box-search` / `box-grep` / `box-ast` over the ARM box's filesystem (pure-python3 stdio MCP on-device, ssh passthrough)
+- **No UI dependency** — pure JSON-RPC; the picker is completed programmatically
+
+---
+
+## 📊 Architecture
+
+```mermaid
+flowchart LR
+    A[tau / kappa] -->|MCP stdio| B[coreelec-mcp]
+    B --> C[src/kodi.ts<br/>JSON-RPC client]
+    C -->|Player.Open / Files.GetDirectory / Player.GetProperties| D[CoreELEC :8080]
+    D --> E[redlight addon<br/>playback.media resolver]
+    C -->|search-movie / play-movie / playback-status| F[tools/media.ts, diag.ts]
+    G[src/tools/boxsearch.ts] -->|sshpass ssh| H[ARM box<br/>ffs-coreelec-mcp]
+```
+
+```
+Claude → MCP stdio → server.ts → tools/{media,diag,boxsearch}.ts → kodi.ts → Kodi JSON-RPC :8080
+```
+
+---
+
+## 🚀 Quick start
+
+```bash
+# install deps (Bun 1.4.4)
+bun install
+
+# typecheck + test
+bun x tsc --noEmit && bun test
+
+# run as MCP stdio server
+bun server.ts
+```
+
+> **Requires Bun 1.4.4** (the estate standard). The CoreELEC box is reachable at `10.0.0.246:8080/jsonrpc` (no auth) and `root:coreelec` over SSH on the same host.
+
+---
+
+## 🔧 Tools
+
+### Search & playback (`media.ts`)
+
+| Tool | Description |
+|------|-------------|
+| `search-show` | Search TV shows by name (TMDB) |
+| `search-movie` | Search movies by name (TMDB) |
+| `play-movie` | Play a movie: resolve + self-complete picker, detached |
+| `play` | Resolve a show's episode via `playback.media`, detached |
+| `play-file` | Play an already-resolved file URL directly |
+| `seasons` / `episodes` / `discover` | Browse a show's seasons/episodes, or discover |
+
+### Diagnostics (`diag.ts`)
+
+| Tool | Description |
+|------|-------------|
+| `playback-status` | Live player state: position, speed, current audio/video streams |
+| `box-health` | Box load / memory / CPU temp via SSH |
+
+### Box search (`boxsearch.ts`)
+
+| Tool | Description |
+|------|-------------|
+| `box-search` | Fuzzy file search on the box (pure-python3 BM25) |
+| `box-grep` | Grep box filesystem |
+| `box-ast` | Structural AST search on box Python files |
+
+---
+
+## ⚙️ Config
+
+- **Box host** — override per call with `host` (default `10.0.0.246`), or set
+  `CORELEC_HOST` / `CORELEC_RPC_PORT` in the environment (SSOT: `pens/estate/devices/coreelec/.env`).
+- **SSH** — `boxsearch` tools use `sshpass -p coreelec root@<host>`; the box is armhf (no bun/node), so on-box tools run as a pure-python3 stdio MCP reached through SSH passthrough.
+
+---
+
+## 🧪 Testing
+
+The playback contract is pinned TDD-style (`tests/playback.test.ts`, 5 tests):
+- resolver URL carries `autoplay=true`
+- the source-picker window (13007/13013) is detected and `Input.Select` is sent
+- the response never blocks on the scrape (detached kick)
+
+```bash
+bun test
+```
+
+---
+
+## 🔒 Security & license
+
+- Kodi JSON-RPC on `:8080` has **no auth** — this tooling assumes a trusted LAN. Never expose `:8080` beyond your network.
+- **License:** MIT. Part of the estate (`pens/geode/products/coreelec-mcp`).
+
+---
+
+## 📦 Tooling source
+
+Source lives in `pens/geode/products/coreelec-mcp/` (canonical). On-box tools
+(`src/remote/*`) deploy to the CoreELEC box's `ffs-coreelec-mcp` pure-python3
+server. Device facts and credentials live in `pens/estate/devices/coreelec/.env`
+(gitignored).
