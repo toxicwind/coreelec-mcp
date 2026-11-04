@@ -10,6 +10,7 @@ import { registerMediaTools } from "./src/tools/media.js"
 import { registerDiagTools } from "./src/tools/diag.js"
 import { registerBoxSearchTools } from "./src/tools/boxsearch.js"
 import { registerTraktTools } from "./src/tools/trakt.js"
+import { registerCecTools } from "./src/tools/cec.js"
 
 const server = new McpServer({
   name: "coreelec",
@@ -20,6 +21,7 @@ registerMediaTools(server)
 registerDiagTools(server)
 registerBoxSearchTools(server)
 registerTraktTools(server)
+registerCecTools(server)
 
 // Start server
 const transport = new StdioServerTransport()
