@@ -7,8 +7,10 @@
 export const VERSION = "0.2.0"
 // Box config SSOT: pens/estate/devices/coreelec/.env (CORELEC_HOST / CORELEC_RPC_PORT).
 // Overridable per-call via KodiConfig. Falls back to box 246 defaults.
+// Port remapped 2026-11-05 from 8080 -> 25270 (estate 25xxx range, avoids
+// low-range conflicts with slyguy proxy 8095 / other box services).
 const DEFAULT_HOST = process.env.CORELEC_HOST ?? "10.0.0.246"
-const DEFAULT_PORT = parseInt(process.env.CORELEC_RPC_PORT ?? "8080", 10)
+const DEFAULT_PORT = parseInt(process.env.CORELEC_RPC_PORT ?? "25270", 10)
 
 export interface KodiConfig {
   host?: string
@@ -67,7 +69,10 @@ export async function sh(cmd: string, config?: KodiConfig & { sshPass?: string }
 }
 
 export async function listDir(pluginPath: string, config?: KodiConfig): Promise<ListItem[]> {
-  const data = await rpc("Files.GetDirectory", { directory: `plugin://plugin.video.redlight/?${pluginPath}`, media: "files" }, config)
+  // Kodi's Files.GetDirectory rejects un-encoded '&'/'=' in the plugin query —
+  // the WHOLE query must be URL-encoded as a single blob after the '?'.
+  const encodedQuery = encodeURIComponent(pluginPath)
+  const data = await rpc("Files.GetDirectory", { directory: `plugin://plugin.video.eternal/?${encodedQuery}`, media: "files" }, config)
   return ((data.result?.files ?? []) as Array<Record<string, unknown>>).map((f) => {
     // redlight items carry their routing params in the plugin URL, not in
     // Kodi's item details — season/episode/tmdb_id must be parsed out of it.
@@ -386,7 +391,7 @@ export async function playByMovie(movieName: string, config?: KodiConfig, poll: 
   const match = movie.file.match(/tmdb_id=([^&]+)/)
   if (!match) throw new Error(`No tmdb_id in: ${movie.file}`)
   const tmdbId = match[1]
-  const url = `plugin://plugin.video.redlight/?mode=playback.media&media_type=movie&tmdb_id=${tmdbId}&is_external=False`
+  const url = `plugin://plugin.video.eternal/?mode=playback.media&media_type=movie&tmdb_id=${tmdbId}&is_external=False`
   const opened = withAutoplay(url)
   const busy = await boxBusy(config)
   kickResolverPlay(opened, config, poll)
