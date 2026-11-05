@@ -6,7 +6,7 @@ import { HOST_SCHEMA, text, errText } from "./media.js"
 export function registerDiagTools(server: McpServer) {
   server.tool(
     "playback-status",
-    "Get active player state: position, percentage, speed, and video/audio stream details (codec, resolution, channels). Use to verify playback actually started and is not stalled.",
+    "What is currently playing on the TV/box right now: active player state, current item title, position, percentage, speed, and video/audio stream details (codec, resolution, channels). Use to answer 'what's on', check whether playback started, is paused, or stalled.",
     HOST_SCHEMA,
     async ({ host }) => {
       try {
