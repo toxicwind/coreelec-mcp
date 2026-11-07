@@ -2,7 +2,7 @@
  * trakt.ts — first-class Trakt integration for coreelec-mcp.
  *
  * Credential SSOT: the redlight addon's settings.db ON THE BOX
- *   /storage/.kodi/userdata/addon_data/plugin.video.redlight/databases/settings.db
+ *   /storage/.kodi/userdata/addon_data/plugin.video.eternal/databases/settings.db
  *   rows trakt.client / trakt.secret / trakt.token / trakt.user / trakt.expires
  * TRAKT_* env vars override (same precedence pattern as CORELEC_HOST in kodi.ts).
  *
@@ -75,7 +75,7 @@ function envCreds(): Partial<TraktCreds> {
 export async function boxCreds(config?: kodi.KodiConfig): Promise<{ client: string; secret: string; token: string; user: string; expires: string }> {
   const script = [
     "import sqlite3, json",
-    "p='/storage/.kodi/userdata/addon_data/plugin.video.redlight/databases/settings.db'",
+    "p='/storage/.kodi/userdata/addon_data/plugin.video.eternal/databases/settings.db'",
     "c=sqlite3.connect(f'file:{p}?ro=1', uri=True)",
     "r={k: v for k, v in c.execute(\"SELECT setting_id, setting_value FROM settings WHERE setting_id IN ('trakt.client','trakt.secret','trakt.token','trakt.user','trakt.expires')\")}",
     "c.close()",
@@ -205,7 +205,7 @@ export async function boxWatched(tmdbId: string, config?: kodi.KodiConfig): Prom
   if (!tmdbId) return []
   const script = [
     "import sqlite3, json",
-    `p='/storage/.kodi/userdata/addon_data/plugin.video.redlight/databases/traktcache.db'`,
+    `p='/storage/.kodi/userdata/addon_data/plugin.video.eternal/databases/traktcache.db'`,
     "c=sqlite3.connect(f'file:{p}?ro=1', uri=True)",
     `rows=[dict(season=r[2], episode=r[3], last_played=r[4]) for r in c.execute("SELECT * FROM watched WHERE db_type='episode' AND media_id='${tmdbId}'")]`,
     "c.close()",
@@ -250,7 +250,7 @@ export async function boxRecentPlayed(limit = 10, config?: kodi.KodiConfig): Pro
   const script = [
     "import sqlite3, json",
     "lib='/storage/.kodi/userdata/Database/MyVideos131.db'",
-    "rl='/storage/.kodi/userdata/addon_data/plugin.video.redlight/databases/traktcache.db'",
+    "rl='/storage/.kodi/userdata/addon_data/plugin.video.eternal/databases/traktcache.db'",
     `L=${limit}`,
     "out={'kodiLibrary': [], 'redlightCache': []}",
     "try:",

@@ -387,7 +387,31 @@ export async function discoverShow(name: string, config?: KodiConfig) {
 export async function playByMovie(movieName: string, config?: KodiConfig, poll: PollOptions = { intervalMs: 1000 }) {
   const movies = await searchMovie(movieName, config)
   if (movies.length === 0) throw new Error(`No movie found: "${movieName}"`)
-  const movie = movies[0]
+
+  // Redlight search returns real movies alongside *collection* entries whose
+  // file is `mode=open_movieset_choice&key_id=...` with NO tmdb_id. A collection
+  // is not playable via playback.media — resolve a concrete tmdb_id entry:
+  // 1. skip collections (no tmdb_id / external-movieset routes)
+  // 2. prefer an exact title match (optionally with a `YYYY` year in the query)
+  const yearMatch = movieName.match(/(19|20)\d{2}/)
+  const year = yearMatch ? yearMatch[0] : undefined
+  const title = movieName.replace(/\((19|20)\d{2}\)/, "").trim().toLowerCase()
+
+  const concrete = movies.filter((m) => /tmdb_id=([^&]+)/.test(m.file))
+  if (concrete.length === 0) {
+    throw new Error(
+      `No playable (tmdb_id-carrying) result for "${movieName}". Search returned only collections: ` +
+        movies.map((m) => m.label).join(", "),
+    )
+  }
+
+  let movie = year
+    ? concrete.find((m) => /tmdb_id=([^&]+)/.test(m.file) && m.label.toLowerCase() === title) ??
+      concrete.find((m) => /tmdb_id=([^&]+)/.test(m.file) && m.label.toLowerCase().includes(title))
+    : concrete.find((m) => /tmdb_id=([^&]+)/.test(m.file) && m.label.toLowerCase() === title) ??
+      concrete.find((m) => /tmdb_id=([^&]+)/.test(m.file) && m.label.toLowerCase().replace(/[^a-z0-9 ]/g, "").includes(title.replace(/[^a-z0-9 ]/g, ""))) ??
+      concrete[0]
+
   const match = movie.file.match(/tmdb_id=([^&]+)/)
   if (!match) throw new Error(`No tmdb_id in: ${movie.file}`)
   const tmdbId = match[1]

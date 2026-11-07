@@ -30,12 +30,12 @@
                    │  • Trakt local cache auditor & semantic kNN  │
                    └──────┬───────────────────────────────┬───────┘
                           │                               │
-             HTTP / JSON-RPC (:8080)             SSH / stdio (ARM box)
+             HTTP / JSON-RPC (:25270)             SSH / stdio (ARM box)
                           │                               │
                           ▼                               ▼
   ┌───────────────────────────────────┐       ┌────────────────────────┐
   │      CoreELEC / Kodi 21 Omega     │       │   ffs-coreelec-mcp     │
-  │  • Redlight debrid scraper engine │       │   • Python3 BM25 search│
+  │  • Eternal debrid scraper engine │       │   • Python3 BM25 search│
   │  • Hardware HDMI audio bitstream  │       │   • AST code inspector │
   │    (Dolby Atmos / DTS-HD MA)      │       └────────────────────────┘
   └───────────────────────────────────┘
@@ -59,7 +59,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
       "args": ["run", "/path/to/coreelec-mcp/server.ts"],
       "env": {
         "CORELEC_HOST": "10.0.0.246",
-        "CORELEC_RPC_PORT": "8080"
+        "CORELEC_RPC_PORT": "25270"
       }
     }
   }
@@ -171,7 +171,7 @@ All tools accept an optional `host` argument (defaults to `10.0.0.246`).
 
 | Tool | Signature | Description |
 |---|---|---|
-| `coreelec-recent-played` | `(limit?: int)` | **Local Ground Truth**: Reads Kodi library (`MyVideos131`) + Redlight `traktcache` directly from the box's SQLite DBs. |
+| `coreelec-recent-played` | `(limit?: int)` | **Local Ground Truth**: Reads Kodi library (`MyVideos131`) + Eternal `traktcache` directly from the box's SQLite DBs. |
 | `trakt-history` | `(show?: str, limit?: int)` | Server-side Trakt watch history. |
 | `trakt-last-played` | `()` | Latest watched episode/movie from Trakt cloud. |
 | `trakt-audit` | `()` | Detects duplicate scrobbles and phantom unbacked events between the box and Trakt. |
@@ -180,9 +180,9 @@ All tools accept an optional `host` argument (defaults to `10.0.0.246`).
 
 ---
 
-## 🔗 Redlight & Kodi Deeplink Specification
+## 🔗 Eternal & Kodi Deeplink Specification
 
-Redlight operates over Kodi's internal plugin protocol (`plugin://plugin.video.redlight/?...`).
+Eternal operates over Kodi's internal plugin protocol (`plugin://plugin.video.eternal/?...`).
 
 ### 1. Verified Route Matrix
 
@@ -197,28 +197,28 @@ Redlight operates over Kodi's internal plugin protocol (`plugin://plugin.video.r
 
 ### 2. Autoplay & Window Handling (`sources_results.xml`)
 
-- **Why `autoplay=true` is required:** Redlight's resolver defaults to opening the GUI source dialog (`sources_results.xml`, window IDs `13007` and `13013`). Without `&autoplay=true`, Kodi will hang on the picker waiting for manual remote input.
+- **Why `autoplay=true` is required:** Eternal's resolver defaults to opening the GUI source dialog (`sources_results.xml`, window IDs `13007` and `13013`). Without `&autoplay=true`, Kodi will hang on the picker waiting for manual remote input.
 - **Autonomous Resolution:** `coreelec-mcp` monitors `XBMC.GetInfoBooleans("Window.IsVisible(sources_results.xml)")` and automatically dispatches `Input.Select` via JSON-RPC once sources populate.
 
 ### 3. Direct JSON-RPC Invocation Examples
 
 ```bash
 # Direct Playback: The Drew Carey Show S04E19
-curl -s -X POST http://10.0.0.246:8080/jsonrpc \
+curl -s -X POST http://10.0.0.246:25270/jsonrpc \
   -H "Content-Type: application/json" \
   -d '{
     "jsonrpc": "2.0",
     "method": "Player.Open",
     "params": {
       "item": {
-        "file": "plugin://plugin.video.redlight/?mode=playback.media&media_type=episode&tmdb_id=97&season=4&episode=19&autoplay=true"
+        "file": "plugin://plugin.video.eternal/?mode=playback.media&media_type=episode&tmdb_id=97&season=4&episode=19&autoplay=true"
       }
     },
     "id": 1
   }'
 
 # Seek to 25%
-curl -s -X POST http://10.0.0.246:8080/jsonrpc \
+curl -s -X POST http://10.0.0.246:25270/jsonrpc \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"Player.Seek","params":{"playerid":1,"value":{"percentage":25}},"id":1}'
 ```
