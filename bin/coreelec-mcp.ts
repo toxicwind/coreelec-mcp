@@ -25,6 +25,15 @@ if (args[0] === "play") {
   kodi.episodes(args[1], parseInt(args[2]), cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
 } else if (args[0] === "discover") {
   kodi.discoverShow(args[1], cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
+} else if (args[0] === "health") {
+  const [load, mem, temp, players] = await Promise.all([
+    kodi.sh("cat /proc/loadavg"),
+    kodi.sh("free -m | sed -n 2p"),
+    kodi.sh("cat /sys/class/thermal/thermal_zone0/temp"),
+    kodi.rpc("Player.GetActivePlayers", {}, cfg).then((r) => r.result).catch(() => []),
+  ])
+  const active = (players as Array<{ type?: string }>)?.[0]?.type ?? "idle"
+  console.log(JSON.stringify({ load: load.trim(), memory: mem.trim(), cpuTempC: (parseInt(temp.trim(), 10) / 1000).toFixed(1), playback: active }, null, 2))
 } else if (args[0] === "history") {
   trakt.history(null, parseInt(args[1] ?? "10", 10), cfg).then((r) => console.log(JSON.stringify(r, null, 2)))
 } else if (args[0] === "last") {
