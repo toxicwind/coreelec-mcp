@@ -161,6 +161,134 @@ describe("playByMovie kicks the resolver detached", () => {
   });
 });
 
+describe("playByMovie resolves a real tmdb_id past collection entries (2026-11-07 regression)", () => {
+  it("skips a `mode=open_movieset_choice` collection (no tmdb_id) and plays the concrete movie", async () => {
+    const opened: string[] = [];
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      const params = body.params ?? {};
+      let result: unknown = {};
+      if (method === "Player.Open") {
+        opened.push((params?.item?.file as string) ?? "");
+        result = { playing: true };
+      } else if (method === "Files.GetDirectory") {
+        const dir = params?.directory as string;
+        // Real redlight search returns the COLLECTION first (open_movieset_choice,
+        // key_id, NO tmdb_id) then the concrete movie with tmdb_id. The old code
+        // took movies[0] blind and threw "No tmdb_id in: ...key_id=353325".
+        // searchMovie double-encodes: query value pre-encoded, whole path encoded.
+        if (dir.includes("query%3DJoe%2520Dirt")) {
+          result = {
+            files: [
+              { label: "Joe Dirt", file: "plugin://plugin.video.eternal/?mode=open_movieset_choice&key_id=353325&name=Joe+Dirt+Collection&is_external=True", filetype: "file", type: "movie" },
+              { label: "Joe Dirt (2001)", file: "plugin://plugin.video.eternal/?mode=playback.media&media_type=movie&tmdb_id=10956&is_external=True", filetype: "file", type: "movie" },
+            ],
+          };
+        } else {
+          result = { files: [] };
+        }
+      } else if (method === "XBMC.GetInfoBooleans") {
+        result = { "Window.Property(redlight.sources_busy)": false, "Window.Property(redlight.resolve_busy)": false, "Window.Property(redlight.play_opening)": false };
+      } else if (method === "GUI.GetProperties") {
+        result = { currentwindow: { id: 10000, label: "Home" } };
+      } else if (method === "Player.GetActivePlayers") {
+        result = [{ playerid: 1, type: "video" }];
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      const r = await kodi.playByMovie("Joe Dirt", undefined, { pollSeconds: 4, intervalMs: 1, settleMs: 1 });
+      // Must resolve tmdb_id 10956 (the real 2001 movie), NOT the collection.
+      expect(r.tmdbId).toBe("10956");
+      expect(r.movieTitle).toBe("Joe Dirt (2001)");
+      expect(r.file).toContain("tmdb_id=10956");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      // Player.Open must carry the concrete movie's playback.media URL.
+      expect(opened.length).toBeGreaterThan(0);
+      if (opened.length) {
+        expect(opened[0]).toContain("tmdb_id=10956");
+        expect(opened[0]).toContain("autoplay=true");
+      }
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
+  it("throws a clear error when search returns ONLY collections (nothing playable)", async () => {
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      let result: unknown = {};
+      if (method === "Files.GetDirectory") {
+        result = {
+          files: [
+            { label: "Some Collection", file: "plugin://plugin.video.eternal/?mode=open_movieset_choice&key_id=999&name=Some+Collection&is_external=True", filetype: "file", type: "movie" },
+          ],
+        };
+      } else {
+        result = { files: [] };
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      await expect(kodi.playByMovie("Nope")).rejects.toThrow(/only collections/i);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
+
+describe("playByMovie matches by optional year in the query (2026-11-07)", () => {
+  it("plays the exact-title/YYYY entry when a year is given (e.g. 'Joe Dirt (2001)'), not a different film", async () => {
+    const opened: string[] = [];
+    const fake = (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      const method = body.method as string;
+      const params = body.params ?? {};
+      let result: unknown = {};
+      if (method === "Player.Open") {
+        opened.push((params?.item?.file as string) ?? "");
+        result = { playing: true };
+      } else if (method === "Files.GetDirectory") {
+        const dir = params?.directory as string;
+        if (dir.includes("query%3DJoe%2520Dirt%25202001")) {
+          // Multiple films share "Joe Dirt": a different-year one and the real
+          // 2001 film must be picked when the query includes 2001.
+          result = {
+            files: [
+              { label: "Joe Dirt 2", file: "plugin://plugin.video.eternal/?mode=playback.media&media_type=movie&tmdb_id=210296&is_external=True", filetype: "file", type: "movie" },
+              { label: "Joe Dirt", file: "plugin://plugin.video.eternal/?mode=playback.media&media_type=movie&tmdb_id=10956&is_external=True", filetype: "file", type: "movie" },
+            ],
+          };
+        } else {
+          result = { files: [] };
+        }
+      } else if (method === "XBMC.GetInfoBooleans") {
+        result = { "Window.Property(redlight.sources_busy)": false, "Window.Property(redlight.resolve_busy)": false, "Window.Property(redlight.play_opening)": false };
+      } else if (method === "GUI.GetProperties") {
+        result = { currentwindow: { id: 10000, label: "Home" } };
+      } else if (method === "Player.GetActivePlayers") {
+        result = [{ playerid: 1, type: "video" }];
+      }
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fake as typeof fetch;
+    try {
+      const r = await kodi.playByMovie("Joe Dirt 2001", undefined, { pollSeconds: 4, intervalMs: 1, settleMs: 1 });
+      expect(r.tmdbId).toBe("10956");
+      expect(r.file).toContain("tmdb_id=10956");
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
+
 describe("pollPlayback completes the sources picker", () => {
   it("sends Input.Select when the picker window (13007) is up and reports playing", async () => {
     const calls: string[] = [];
