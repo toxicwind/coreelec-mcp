@@ -1,10 +1,10 @@
 /**
- * semsearch.ts — semantic Trakt description search backed by estate Qdrant.
+ * semsearch.ts — semantic Trakt description search backed by Pens Qdrant.
  *
- * Embeddings: OpenAI-compatible /v1/embeddings via the estate router
+ * Embeddings: OpenAI-compatible /v1/embeddings via the Pens router
  *   (default http://127.0.0.1:25250, model snowflake/arctic-embed-l, dim 1536 —
  *   live-verified 2026-10-31; the nvidia/nemotron-3.5-embed-1b route 400s).
- * Vectors: Qdrant HTTP at 127.0.0.1:25133 (pens/estate/qdrant-config.yaml —
+ * Vectors: Qdrant HTTP at 127.0.0.1:25133 (pens/Pens/qdrant-config.yaml —
  *   NOT :6333). Collection: trakt_descriptions, cosine, payload =
  *   { slug, title, tmdb_id, trakt_id, overview }.
  */

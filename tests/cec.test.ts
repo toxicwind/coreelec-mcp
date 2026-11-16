@@ -22,7 +22,7 @@ import { registerCecTools } from "../src/tools/cec.ts";
 // the pure helpers from cec.ts and assert against them.
 
 // NOTE: parseCecCtlScan / parseCecClientScan / KEY_CODES are internal. Export
-// them for testability (pure, no I/O). This mirrors the estate doctrine that
+// them for testability (pure, no I/O). This mirrors the Pens doctrine that
 // .test.ts pins real behavior.
 import { parseCecCtlScan, parseCecClientScan, KEY_CODES, hex } from "../src/tools/cec.ts";
 

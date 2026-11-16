@@ -92,7 +92,7 @@ export function registerTraktTools(server: McpServer) {
 
   server.tool(
     "trakt-semantic-search",
-    "Semantic search over Trakt show descriptions (estate Qdrant :25133 + arctic-embed-l via the router). Natural-language queries like 'three guys date the same girl' or 'fake documentary about a has-been actor'. Needs the index built once via trakt-index-rebuild.",
+    "Semantic search over Trakt show descriptions (Pens Qdrant :25133 + arctic-embed-l via the router). Natural-language queries like 'three guys date the same girl' or 'fake documentary about a has-been actor'. Needs the index built once via trakt-index-rebuild.",
     {
       query: z.string().describe("Natural-language description to search for"),
       limit: z.number().int().min(1).max(25).optional().default(8).describe("Max hits"),
